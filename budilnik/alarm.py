@@ -2,6 +2,8 @@
 
 from datetime import datetime, time, timedelta
 
+from .validation import parse_time
+
 DEFAULT_MESSAGE = "Время вставать!"
 
 
@@ -50,3 +52,23 @@ class Alarm:
             for moment in moments
             if moment > now and (not self.days or moment.weekday() in self.days)
         )
+
+    def to_dict(self):
+        """Подготовить будильник к записи в JSON."""
+        return {
+            "time": self.time,
+            "message": self.message,
+            "days": sorted(self.days),
+            "sound": self.sound,
+            "repeat": self.repeat,
+            "enabled": self.enabled,
+        }
+
+    @classmethod
+    def from_dict(cls, data):
+        """Восстановить будильник из словаря, прочитанного из JSON."""
+        alarm = cls(
+            parse_time(data["time"]), data["message"], data["days"], data["sound"], data["repeat"]
+        )
+        alarm.enabled = data["enabled"]
+        return alarm
