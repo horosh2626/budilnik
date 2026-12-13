@@ -1,11 +1,11 @@
 import io
 import unittest
 from contextlib import redirect_stdout
-from datetime import datetime
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 from budilnik import clock as clock_module
-from budilnik.cli import App
+from budilnik.cli import App, format_wait
 
 MORNING = datetime(2026, 12, 14, 7, 30)  # понедельник
 
@@ -42,18 +42,21 @@ class CliTestCase(unittest.TestCase):
 
 class BasicActionsTest(CliTestCase):
     def test_add_alarm(self):
-        self.run_app(self.choice("Добавить будильник"), "7:30", "")
+        self.run_app(self.choice("Добавить будильник"), "7:30", "", "")
         alarm = self.app.clock.alarms[0]
         self.assertEqual((alarm.time, alarm.message), ("07:30", "Время вставать!"))
 
     def test_wrong_time_is_asked_again(self):
-        output = self.run_app(self.choice("Добавить будильник"), "25:00", "утро", "08:00", "Пора")
+        output = self.run_app(
+            self.choice("Добавить будильник"), "25:00", "утро", "08:00", "будни", "Пора"
+        )
         self.assertIn("Часы должны быть от 00 до 23", output)
         self.assertIn("в формате ЧЧ:ММ", output)
-        self.assertEqual(self.app.clock.alarms[0].time, "08:00")
+        alarm = self.app.clock.alarms[0]
+        self.assertEqual((alarm.time, alarm.days), ("08:00", {0, 1, 2, 3, 4}))
 
     def test_toggle_and_delete(self):
-        self.run_app(self.choice("Добавить будильник"), "07:30", "")
+        self.run_app(self.choice("Добавить будильник"), "07:30", "", "")
         self.run_app(self.choice("Включить или выключить"), "1")
         self.assertFalse(self.app.clock.alarms[0].enabled)
         self.run_app(self.choice("Удалить будильник"), "1")
@@ -74,12 +77,20 @@ class BasicActionsTest(CliTestCase):
     def test_stop_works_inside_any_question(self):
         add = self.choice("Добавить будильник")
         output = self.run_app(
-            add, "07:30", "", add, lambda: self.app.clock.check(MORNING), "стоп", "09:00", ""
+            add, "07:30", "", "",
+            add, lambda: self.app.clock.check(MORNING), "стоп", "09:00", "", "",
         )
         self.assertIn("Время вставать!", output)
         self.assertIn("Будильник выключен", output)
         self.assertEqual(self.app.clock.ringing, [])
         self.assertEqual([alarm.time for alarm in self.app.clock.alarms], ["07:30", "09:00"])
+
+
+class FormatWaitTest(unittest.TestCase):
+    def test_format(self):
+        self.assertEqual(format_wait(timedelta(days=1, hours=2, minutes=5)), "1 д 2 ч 5 мин")
+        self.assertEqual(format_wait(timedelta(seconds=30)), "1 мин")
+        self.assertEqual(format_wait(timedelta(0)), "0 мин")
 
 
 class RealThreadTest(unittest.TestCase):
