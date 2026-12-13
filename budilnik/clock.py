@@ -25,11 +25,12 @@ class AlarmClock:
     даже когда пользователь находится в меню или заполняет ответы.
     """
 
-    def __init__(self, alarms=None, show=print, player=None):
+    def __init__(self, alarms=None, show=print, player=None, save=lambda alarms: None):
         self.alarms = list(alarms or [])
         self.ringing = {}  # звонят сейчас: {будильник: когда начал звонить}
         self.waiting = {}  # ждут повтора: {будильник: когда звонить снова}
         self.show = show
+        self.save = save  # вызывается после каждого изменения списка
         self.player = player or create_player()
         self.playing = None  # имя файла, который звучит сейчас
         self.lock = threading.RLock()
@@ -57,6 +58,7 @@ class AlarmClock:
                 if alarm.is_due(now):
                     alarm.fire(now)
                     self._ring(alarm, now)
+                    self.save(self.alarms)
                 elif alarm in self.waiting and now >= self.waiting[alarm]:
                     self._ring(alarm, now)
                 elif self._rang_long_enough(alarm, now):
@@ -66,12 +68,14 @@ class AlarmClock:
     def add(self, alarm):
         with self.lock:
             self.alarms.append(alarm)
+            self.save(self.alarms)
 
     def remove(self, alarm):
         with self.lock:
             self.alarms.remove(alarm)
             self._silence(alarm)
             self._update_sound()
+            self.save(self.alarms)
 
     def toggle(self, alarm):
         """Включить выключенный будильник или выключить включённый."""
@@ -80,6 +84,7 @@ class AlarmClock:
             if not alarm.enabled:
                 self._silence(alarm)
             self._update_sound()
+            self.save(self.alarms)
 
     def stop_ringing(self):
         """Выключить всё, что сейчас звонит или ждёт повтора."""

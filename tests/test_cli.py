@@ -1,4 +1,6 @@
 import io
+import os
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta
@@ -6,6 +8,7 @@ from unittest.mock import patch
 
 from budilnik import clock as clock_module
 from budilnik.cli import App, format_wait
+from budilnik.storage import JsonStorage
 from tests.test_clock import FakePlayer
 
 MORNING = datetime(2026, 12, 14, 7, 30)  # понедельник
@@ -15,7 +18,10 @@ class CliTestCase(unittest.TestCase):
     """Прогоняет приложение так, как будто ответы вводит пользователь."""
 
     def setUp(self):
-        self.app = App()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.storage = JsonStorage(os.path.join(folder.name, "alarms.json"))
+        self.app = App(self.storage)
         self.app.clock.player = self.player = FakePlayer()
         # Поток проверки времени в этих тестах не нужен: время задаётся вручную
         self.app.clock.start = lambda: None
@@ -107,11 +113,43 @@ class RepeatTest(CliTestCase):
         self.assertIn("один раз  выключен", output)
 
 
+class SavingTest(CliTestCase):
+    def test_alarms_survive_restart(self):
+        self.run_app(self.choice("Добавить будильник"), "07:30", "пн", "Пора", "1", "5")
+        alarm = self.storage.load()[0]
+        self.assertEqual(
+            (alarm.time, alarm.days, alarm.message, alarm.sound, alarm.repeat, alarm.enabled),
+            ("07:30", {0}, "Пора", "beep.wav", 5, True),
+        )
+
+    def test_fired_alarm_is_saved_as_disabled(self):
+        self.run_app(
+            self.choice("Добавить будильник"), "07:30", "", "", "", "",
+            lambda: self.app.clock.check(MORNING), "стоп",
+        )
+        self.assertFalse(self.storage.load()[0].enabled)
+
+    def test_broken_file_is_kept(self):
+        for text in ("{", "{}x", "[{}]", "[1]", '[{"time": "99:99"}]'):
+            with self.subTest(text=text):
+                with open(self.storage.path, "w", encoding="utf-8") as file:
+                    file.write(text)
+                self.assertIn("повреждён", self.run_app())
+                self.assertTrue(os.path.exists(f"{self.storage.path}.broken"))
+
+    def test_saving_error_is_shown(self):
+        self.storage.path = os.path.join("нет", "такой", "папки.json")
+        output = self.run_app(self.choice("Добавить будильник"), "07:30", "", "", "", "")
+        self.assertIn("Не удалось записать", output)
+        self.assertEqual(len(self.app.clock.alarms), 1)
+
+
 class SoundTest(CliTestCase):
     def test_list_shows_sound(self):
         self.run_app(self.choice("Добавить будильник"), "07:30", "", "", "3", "")
         self.assertIn("звук: Мелодия", self.run_app(self.choice("Список будильников")))
         self.app.clock.alarms[0].sound = "lost.wav"
+        self.app.clock.save(self.app.clock.alarms)
         self.assertIn("файл не найден", self.run_app(self.choice("Список будильников")))
 
     def test_preview(self):
@@ -132,7 +170,7 @@ class RealThreadTest(unittest.TestCase):
         with patch.object(clock_module, "CHECK_INTERVAL", 0.01), patch(
             "builtins.input", side_effect=KeyboardInterrupt
         ), redirect_stdout(io.StringIO()) as output:
-            App().run()
+            App(JsonStorage("нет такого файла.json")).run()
         self.assertIn("Будильник остановлен", output.getvalue())
 
 

@@ -3,6 +3,7 @@
 from .alarm import DEFAULT_MESSAGE, Alarm
 from .clock import AlarmClock, current_time
 from .sound import available_sounds
+from .storage import BrokenFileError, StorageError
 from .validation import InputError, format_days, parse_days, parse_repeat, parse_time
 
 
@@ -35,8 +36,9 @@ def format_wait(delta):
 
 
 class App:
-    def __init__(self):
-        self.clock = AlarmClock()
+    def __init__(self, storage):
+        self.storage = storage
+        self.clock = AlarmClock(save=self.save)
         self.menu = [
             ("Список будильников", self.show_alarms),
             ("Добавить будильник", self.add_alarm),
@@ -48,6 +50,7 @@ class App:
     def run(self):
         print("=== БУДИЛЬНИК ===")
         print("Пустой ввод в обязательном поле возвращает в меню.")
+        self.load()
         self.clock.start()
         try:
             while True:
@@ -62,6 +65,19 @@ class App:
         finally:
             self.clock.finish()
         print("Будильник остановлен. До встречи!")
+
+    def load(self):
+        try:
+            self.clock.alarms = self.storage.load()
+        except BrokenFileError as error:
+            print(f"{error}. Копия сохранена в {self.storage.set_aside()}, начинаем заново.")
+
+    def save(self, alarms):
+        """Сохранить список. Ошибка записи не должна мешать будильнику звонить."""
+        try:
+            self.storage.save(alarms)
+        except StorageError as error:
+            print(error)
 
     def print_menu(self):
         print(f"\nСейчас {current_time():%H:%M}")
