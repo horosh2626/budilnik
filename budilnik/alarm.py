@@ -1,4 +1,4 @@
-"""Один будильник: время, дни, сообщение и правило срабатывания."""
+"""Один будильник: время, дни, сообщение, звук и правило срабатывания."""
 
 from datetime import datetime, time, timedelta
 
@@ -6,12 +6,17 @@ DEFAULT_MESSAGE = "Время вставать!"
 
 
 class Alarm:
-    """days хранит номера дней недели (0 = понедельник). Пустое множество: один раз."""
+    """Будильник пользователя.
 
-    def __init__(self, time, message=DEFAULT_MESSAGE, days=()):
+    days: номера дней недели (0 = понедельник), пустое множество означает «один раз».
+    sound: имя файла из папки sounds, None означает «только сообщение».
+    """
+
+    def __init__(self, time, message=DEFAULT_MESSAGE, days=(), sound=None):
         self.time = time
         self.message = message
         self.days = set(days)
+        self.sound = sound
         self.enabled = True
         self.last_fired = None  # минута последнего срабатывания
 

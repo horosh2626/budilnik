@@ -1,7 +1,7 @@
 import time
 import unittest
 from datetime import datetime, timedelta
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from budilnik import clock as clock_module
 from budilnik.alarm import Alarm
@@ -10,10 +10,29 @@ from budilnik.clock import AlarmClock
 MORNING = datetime(2026, 12, 14, 7, 30)  # понедельник
 
 
+class FakePlayer:
+    """Вместо звука записывает, что его просили сделать."""
+
+    formats = (".wav",)
+
+    def __init__(self):
+        self.log = []
+
+    def play(self, path):
+        self.log.append(f"play {path.name}")
+
+    def keep_playing(self):
+        self.log.append("keep")
+
+    def stop(self):
+        self.log.append("stop")
+
+
 class ClockTestCase(unittest.TestCase):
     def setUp(self):
         self.messages = []
-        self.clock = AlarmClock(show=self.messages.append)
+        self.player = FakePlayer()
+        self.clock = AlarmClock(show=self.messages.append, player=self.player)
 
     def add(self, *args, **kwargs):
         alarm = Alarm(*args, **kwargs)
@@ -58,6 +77,42 @@ class CheckTest(ClockTestCase):
         self.clock.toggle(second)  # разовый уже выключился, теперь снова включён
         self.clock.toggle(second)
         self.assertEqual(self.clock.ringing, [])
+
+
+class SoundTest(ClockTestCase):
+    def test_sound_plays_until_stopped(self):
+        self.add("07:30", sound="bell.wav")
+        for second in range(3):
+            self.clock.check(MORNING + timedelta(seconds=second))
+        self.clock.stop_ringing()
+        self.clock.check(MORNING + timedelta(seconds=3))
+        self.assertEqual(self.player.log, ["play bell.wav", "keep", "keep", "stop"])
+
+    def test_message_without_sound(self):
+        self.add("07:30")
+        self.clock.check(MORNING)
+        self.assertEqual(self.player.log, [])
+
+    def test_next_sound_starts_after_removal(self):
+        first = self.add("07:30", sound="bell.wav")
+        self.add("07:30", sound="beep.wav")
+        self.clock.check(MORNING)
+        self.clock.remove(first)
+        self.assertEqual(self.player.log, ["play bell.wav", "play beep.wav"])
+
+    def test_preview_returns_sound_of_ringing_alarm(self):
+        self.add("07:30", sound="bell.wav")
+        self.clock.check(MORNING)
+        self.clock.preview("beep.wav", 0)
+        self.assertEqual(
+            self.player.log, ["play bell.wav", "play beep.wav", "stop", "play bell.wav"]
+        )
+
+    def test_sound_error_does_not_stop_clock(self):
+        self.player.play = Mock(side_effect=OSError("нет файла"))
+        self.add("07:30", sound="lost.wav")
+        self.clock.check(MORNING)
+        self.assertIn("Не удалось проиграть звук lost.wav: нет файла", self.messages)
 
 
 class ThreadTest(ClockTestCase):

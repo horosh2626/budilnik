@@ -2,19 +2,24 @@
 
 from .alarm import DEFAULT_MESSAGE, Alarm
 from .clock import AlarmClock, current_time
+from .sound import available_sounds
 from .validation import InputError, format_days, parse_days, parse_time
+
+
+# Сколько секунд звучит звук при прослушивании
+PREVIEW_SECONDS = 3
 
 
 class Cancelled(Exception):
     """Пользователь оставил обязательное поле пустым и вернулся в меню."""
 
 
-def parse_number(limit):
-    """Проверка номера пункта: целое число от 1 до limit."""
+def parse_number(limit, lowest=1):
+    """Проверка номера пункта: целое число от lowest до limit."""
 
     def parse(text):
-        if not text.isdecimal() or not 1 <= int(text) <= limit:
-            raise InputError(f"Введите номер от 1 до {limit}.")
+        if not text.isdecimal() or not lowest <= int(text) <= limit:
+            raise InputError(f"Введите номер от {lowest} до {limit}.")
         return int(text)
 
     return parse
@@ -37,6 +42,7 @@ class App:
             ("Добавить будильник", self.add_alarm),
             ("Включить или выключить", self.toggle_alarm),
             ("Удалить будильник", self.delete_alarm),
+            ("Прослушать звуки", self.preview_sound),
         ]
 
     def run(self):
@@ -100,6 +106,17 @@ class App:
             except InputError as error:
                 print(f"  {error}")
 
+    def ask_sound(self):
+        """Выбор между сообщением и звуком. Возвращает имя файла или None."""
+        sounds = available_sounds(self.clock.player.formats)
+        print("0. Только сообщение")
+        for number, title in enumerate(sounds.values(), start=1):
+            print(f"{number}. {title}")
+        number = self.ask(
+            "Сигнал (Enter - только сообщение): ", parse_number(len(sounds), lowest=0), default=0
+        )
+        return list(sounds)[number - 1] if number else None
+
     def choose_alarm(self):
         if not self.clock.alarms:
             raise InputError("Будильников пока нет.")
@@ -116,14 +133,16 @@ class App:
         for number, alarm in enumerate(self.clock.alarms, start=1):
             moment = alarm.next_time(now)
             state = f"сработает через {format_wait(moment - now)}" if moment else "выключен"
-            print(f"{number}. {alarm.time}  {format_days(alarm.days)}  «{alarm.message}»  {state}")
+            print(f"{number}. {alarm.time}  {format_days(alarm.days)}  {state}")
+            print(f"   сообщение: «{alarm.message}», звук: {self.sound_title(alarm.sound)}")
 
     def add_alarm(self):
         alarm_time = self.ask("Время ЧЧ:ММ: ", parse_time)
         print("Дни недели: пн ср пт, пн-пт, будни, выходные, ежедневно.")
         days = self.ask("Дни (Enter - один раз): ", parse_days, default=set())
         message = self.ask(f"Сообщение (Enter - «{DEFAULT_MESSAGE}»): ", default=DEFAULT_MESSAGE)
-        self.clock.add(Alarm(alarm_time, message, days))
+        sound = self.ask_sound()
+        self.clock.add(Alarm(alarm_time, message, days, sound))
         print(f"Будильник на {alarm_time} установлен ({format_days(days)}).")
 
     def toggle_alarm(self):
@@ -135,3 +154,13 @@ class App:
         alarm = self.choose_alarm()
         self.clock.remove(alarm)
         print(f"Будильник на {alarm.time} удалён.")
+
+    def preview_sound(self):
+        sound = self.ask_sound()
+        if sound:
+            self.clock.preview(sound, PREVIEW_SECONDS)
+
+    def sound_title(self, sound):
+        if sound is None:
+            return "нет"
+        return available_sounds(self.clock.player.formats).get(sound, f"{sound} (файл не найден)")

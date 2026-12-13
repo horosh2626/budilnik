@@ -1,0 +1,3 @@
+# Необязательно: без pygame работают winsound (Windows), afplay (macOS) и aplay (Linux).
+# С pygame можно использовать и файлы .mp3.
+pygame>=2.5
