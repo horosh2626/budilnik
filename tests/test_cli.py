@@ -1,0 +1,95 @@
+import io
+import unittest
+from contextlib import redirect_stdout
+from datetime import datetime
+from unittest.mock import patch
+
+from budilnik import clock as clock_module
+from budilnik.cli import App
+
+MORNING = datetime(2026, 12, 14, 7, 30)  # понедельник
+
+
+class CliTestCase(unittest.TestCase):
+    """Прогоняет приложение так, как будто ответы вводит пользователь."""
+
+    def setUp(self):
+        self.app = App()
+        # Поток проверки времени в этих тестах не нужен: время задаётся вручную
+        self.app.clock.start = lambda: None
+        self.app.clock.finish = lambda: None
+
+    def run_app(self, *answers):
+        """Ввести ответы по порядку. Вместо ответа можно передать действие."""
+        queue = [*answers]
+
+        def answer(prompt):
+            while queue and callable(queue[0]):
+                queue.pop(0)()
+            if not queue:
+                raise EOFError
+            return queue.pop(0)
+
+        output = io.StringIO()
+        with patch("builtins.input", answer), redirect_stdout(output):
+            self.app.run()
+        return output.getvalue()
+
+    def choice(self, title):
+        """Номер пункта меню по его названию."""
+        return str([name for name, _ in self.app.menu].index(title) + 1)
+
+
+class BasicActionsTest(CliTestCase):
+    def test_add_alarm(self):
+        self.run_app(self.choice("Добавить будильник"), "7:30", "")
+        alarm = self.app.clock.alarms[0]
+        self.assertEqual((alarm.time, alarm.message), ("07:30", "Время вставать!"))
+
+    def test_wrong_time_is_asked_again(self):
+        output = self.run_app(self.choice("Добавить будильник"), "25:00", "утро", "08:00", "Пора")
+        self.assertIn("Часы должны быть от 00 до 23", output)
+        self.assertIn("в формате ЧЧ:ММ", output)
+        self.assertEqual(self.app.clock.alarms[0].time, "08:00")
+
+    def test_toggle_and_delete(self):
+        self.run_app(self.choice("Добавить будильник"), "07:30", "")
+        self.run_app(self.choice("Включить или выключить"), "1")
+        self.assertFalse(self.app.clock.alarms[0].enabled)
+        self.run_app(self.choice("Удалить будильник"), "1")
+        self.assertEqual(self.app.clock.alarms, [])
+
+    def test_empty_answer_cancels_action(self):
+        self.assertIn("отменено", self.run_app(self.choice("Добавить будильник"), ""))
+        self.assertEqual(self.app.clock.alarms, [])
+
+    def test_wrong_menu_item(self):
+        output = self.run_app("9", "abc", self.choice("Удалить будильник"))
+        self.assertEqual(output.count("Введите номер от 1"), 2)
+        self.assertIn("Будильников пока нет", output)
+
+    def test_exit(self):
+        self.assertIn("До встречи", self.run_app("0"))
+
+    def test_stop_works_inside_any_question(self):
+        add = self.choice("Добавить будильник")
+        output = self.run_app(
+            add, "07:30", "", add, lambda: self.app.clock.check(MORNING), "стоп", "09:00", ""
+        )
+        self.assertIn("Время вставать!", output)
+        self.assertIn("Будильник выключен", output)
+        self.assertEqual(self.app.clock.ringing, [])
+        self.assertEqual([alarm.time for alarm in self.app.clock.alarms], ["07:30", "09:00"])
+
+
+class RealThreadTest(unittest.TestCase):
+    def test_start_and_exit(self):
+        with patch.object(clock_module, "CHECK_INTERVAL", 0.01), patch(
+            "builtins.input", side_effect=KeyboardInterrupt
+        ), redirect_stdout(io.StringIO()) as output:
+            App().run()
+        self.assertIn("Будильник остановлен", output.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()
