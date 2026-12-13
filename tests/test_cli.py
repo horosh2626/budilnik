@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from budilnik import clock as clock_module
 from budilnik.cli import App, format_wait
+from tests.test_clock import FakePlayer
 
 MORNING = datetime(2026, 12, 14, 7, 30)  # понедельник
 
@@ -15,6 +16,7 @@ class CliTestCase(unittest.TestCase):
 
     def setUp(self):
         self.app = App()
+        self.app.clock.player = self.player = FakePlayer()
         # Поток проверки времени в этих тестах не нужен: время задаётся вручную
         self.app.clock.start = lambda: None
         self.app.clock.finish = lambda: None
@@ -42,21 +44,22 @@ class CliTestCase(unittest.TestCase):
 
 class BasicActionsTest(CliTestCase):
     def test_add_alarm(self):
-        self.run_app(self.choice("Добавить будильник"), "7:30", "", "")
+        self.run_app(self.choice("Добавить будильник"), "7:30", "", "", "")
         alarm = self.app.clock.alarms[0]
         self.assertEqual((alarm.time, alarm.message), ("07:30", "Время вставать!"))
 
     def test_wrong_time_is_asked_again(self):
         output = self.run_app(
-            self.choice("Добавить будильник"), "25:00", "утро", "08:00", "будни", "Пора"
+            self.choice("Добавить будильник"), "25:00", "утро", "08:00", "будни", "Пора", "2"
         )
         self.assertIn("Часы должны быть от 00 до 23", output)
         self.assertIn("в формате ЧЧ:ММ", output)
         alarm = self.app.clock.alarms[0]
         self.assertEqual((alarm.time, alarm.days), ("08:00", {0, 1, 2, 3, 4}))
+        self.assertEqual((alarm.message, alarm.sound), ("Пора", "bell.wav"))
 
     def test_toggle_and_delete(self):
-        self.run_app(self.choice("Добавить будильник"), "07:30", "", "")
+        self.run_app(self.choice("Добавить будильник"), "07:30", "", "", "")
         self.run_app(self.choice("Включить или выключить"), "1")
         self.assertFalse(self.app.clock.alarms[0].enabled)
         self.run_app(self.choice("Удалить будильник"), "1")
@@ -77,13 +80,26 @@ class BasicActionsTest(CliTestCase):
     def test_stop_works_inside_any_question(self):
         add = self.choice("Добавить будильник")
         output = self.run_app(
-            add, "07:30", "", "",
-            add, lambda: self.app.clock.check(MORNING), "стоп", "09:00", "", "",
+            add, "07:30", "", "", "",
+            add, lambda: self.app.clock.check(MORNING), "стоп", "09:00", "", "", "",
         )
         self.assertIn("Время вставать!", output)
         self.assertIn("Будильник выключен", output)
         self.assertEqual(self.app.clock.ringing, [])
         self.assertEqual([alarm.time for alarm in self.app.clock.alarms], ["07:30", "09:00"])
+
+
+class SoundTest(CliTestCase):
+    def test_list_shows_sound(self):
+        self.run_app(self.choice("Добавить будильник"), "07:30", "", "", "3")
+        self.assertIn("звук: Мелодия", self.run_app(self.choice("Список будильников")))
+        self.app.clock.alarms[0].sound = "lost.wav"
+        self.assertIn("файл не найден", self.run_app(self.choice("Список будильников")))
+
+    def test_preview(self):
+        with patch("budilnik.cli.PREVIEW_SECONDS", 0):
+            self.run_app(self.choice("Прослушать звуки"), "1")
+        self.assertEqual(self.player.log, ["play beep.wav", "stop"])
 
 
 class FormatWaitTest(unittest.TestCase):
