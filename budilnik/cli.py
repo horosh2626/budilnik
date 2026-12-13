@@ -3,7 +3,7 @@
 from .alarm import DEFAULT_MESSAGE, Alarm
 from .clock import AlarmClock, current_time
 from .sound import available_sounds
-from .validation import InputError, format_days, parse_days, parse_time
+from .validation import InputError, format_days, parse_days, parse_repeat, parse_time
 
 
 # Сколько секунд звучит звук при прослушивании
@@ -82,13 +82,16 @@ class App:
     # Ввод
 
     def read_line(self, prompt):
-        """Прочитать ответ. Команда звонящему будильнику работает в любом вопросе."""
+        """Прочитать ответ. Команды звонящему будильнику работают в любом вопросе."""
         while True:
             text = input(prompt).strip()
-            if not (self.clock.ringing and text.lower() == "стоп"):
+            if self.clock.is_active and text.lower() == "стоп":
+                self.clock.stop_ringing()
+                print("Будильник выключен.")
+            elif self.clock.ringing and text.lower() == "позже":
+                self.clock.snooze(current_time())
+            else:
                 return text
-            self.clock.stop_ringing()
-            print("Будильник выключен.")
 
     def ask(self, prompt, parse=str, default=None):
         """Спрашивать, пока не введут правильное значение.
@@ -131,10 +134,18 @@ class App:
             print("Будильников пока нет.")
         now = current_time()
         for number, alarm in enumerate(self.clock.alarms, start=1):
-            moment = alarm.next_time(now)
-            state = f"сработает через {format_wait(moment - now)}" if moment else "выключен"
+            moment = self.clock.waiting.get(alarm) or alarm.next_time(now)
+            if alarm in self.clock.ringing:
+                state = "звонит"
+            elif moment:
+                state = f"сработает через {format_wait(moment - now)}"
+            else:
+                state = "выключен"
             print(f"{number}. {alarm.time}  {format_days(alarm.days)}  {state}")
-            print(f"   сообщение: «{alarm.message}», звук: {self.sound_title(alarm.sound)}")
+            print(
+                f"   сообщение: «{alarm.message}», звук: {self.sound_title(alarm.sound)}, "
+                f"повтор: {f'каждые {alarm.repeat} мин' if alarm.repeat else 'нет'}"
+            )
 
     def add_alarm(self):
         alarm_time = self.ask("Время ЧЧ:ММ: ", parse_time)
@@ -142,7 +153,8 @@ class App:
         days = self.ask("Дни (Enter - один раз): ", parse_days, default=set())
         message = self.ask(f"Сообщение (Enter - «{DEFAULT_MESSAGE}»): ", default=DEFAULT_MESSAGE)
         sound = self.ask_sound()
-        self.clock.add(Alarm(alarm_time, message, days, sound))
+        repeat = self.ask("Повторять через сколько минут (Enter - без повтора): ", parse_repeat, 0)
+        self.clock.add(Alarm(alarm_time, message, days, sound, repeat))
         print(f"Будильник на {alarm_time} установлен ({format_days(days)}).")
 
     def toggle_alarm(self):

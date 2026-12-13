@@ -2,12 +2,16 @@
 
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .sound import SOUNDS_FOLDER, create_player
 
 # Пауза между проверками в секундах: минута не пропускается, процессор свободен
 CHECK_INTERVAL = 0.5
+# Сколько звонит будильник с повтором, если его не выключили
+RING_TIME = timedelta(minutes=1)
+# На сколько минут откладывать будильник, у которого повтор не задан
+DEFAULT_DELAY = 5
 
 
 def current_time():
@@ -23,7 +27,8 @@ class AlarmClock:
 
     def __init__(self, alarms=None, show=print, player=None):
         self.alarms = list(alarms or [])
-        self.ringing = []  # будильники, которые звонят прямо сейчас
+        self.ringing = {}  # звонят сейчас: {будильник: когда начал звонить}
+        self.waiting = {}  # ждут повтора: {будильник: когда звонить снова}
         self.show = show
         self.player = player or create_player()
         self.playing = None  # имя файла, который звучит сейчас
@@ -52,6 +57,10 @@ class AlarmClock:
                 if alarm.is_due(now):
                     alarm.fire(now)
                     self._ring(alarm, now)
+                elif alarm in self.waiting and now >= self.waiting[alarm]:
+                    self._ring(alarm, now)
+                elif self._rang_long_enough(alarm, now):
+                    self._postpone(alarm, self.ringing[alarm] + timedelta(minutes=alarm.repeat))
             self._update_sound()
 
     def add(self, alarm):
@@ -73,10 +82,23 @@ class AlarmClock:
             self._update_sound()
 
     def stop_ringing(self):
-        """Выключить всё, что сейчас звонит."""
+        """Выключить всё, что сейчас звонит или ждёт повтора."""
         with self.lock:
             self.ringing.clear()
+            self.waiting.clear()
             self._update_sound()
+
+    def snooze(self, now):
+        """Отложить звонящие будильники на их промежуток повтора."""
+        with self.lock:
+            for alarm in list(self.ringing):
+                self._postpone(alarm, now + timedelta(minutes=alarm.repeat or DEFAULT_DELAY))
+            self._update_sound()
+
+    @property
+    def is_active(self):
+        """Есть ли будильник, который звонит или ждёт повтора."""
+        return bool(self.ringing or self.waiting)
 
     def preview(self, sound, seconds):
         """Проиграть звук для прослушивания, затем вернуть звук звонящего будильника."""
@@ -88,13 +110,26 @@ class AlarmClock:
             self._update_sound()
 
     def _ring(self, alarm, now):
-        if alarm not in self.ringing:
-            self.ringing.append(alarm)
-        self.show(f"\n*** {now:%H:%M}  {alarm.message} ***\nВведите «стоп», чтобы выключить.")
+        self.waiting.pop(alarm, None)
+        self.ringing[alarm] = now
+        self.show(
+            f"\n*** {now:%H:%M}  {alarm.message} ***\n"
+            f"Введите «стоп», чтобы выключить, "
+            f"или «позже», чтобы отложить на {alarm.repeat or DEFAULT_DELAY} мин."
+        )
+
+    def _rang_long_enough(self, alarm, now):
+        """Пора ли замолчать до следующего повтора."""
+        return alarm.repeat and alarm in self.ringing and now >= self.ringing[alarm] + RING_TIME
+
+    def _postpone(self, alarm, moment):
+        del self.ringing[alarm]
+        self.waiting[alarm] = moment
+        self.show(f"Следующий сигнал в {moment:%H:%M}. Введите «стоп», чтобы его отменить.")
 
     def _silence(self, alarm):
-        if alarm in self.ringing:
-            self.ringing.remove(alarm)
+        self.ringing.pop(alarm, None)
+        self.waiting.pop(alarm, None)
 
     def _update_sound(self):
         """Включить звук первого звонящего будильника или тишину, если никто не звонит."""
