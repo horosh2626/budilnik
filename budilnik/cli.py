@@ -2,7 +2,7 @@
 
 from .alarm import DEFAULT_MESSAGE, Alarm
 from .clock import AlarmClock, current_time
-from .validation import InputError, parse_time
+from .validation import InputError, format_days, parse_days, parse_time
 
 
 class Cancelled(Exception):
@@ -18,6 +18,15 @@ def parse_number(limit):
         return int(text)
 
     return parse
+
+
+def format_wait(delta):
+    """Сколько осталось ждать: «2 д 3 ч 15 мин»."""
+    minutes = -(-int(delta.total_seconds()) // 60)
+    days, minutes = divmod(minutes, 24 * 60)
+    hours, minutes = divmod(minutes, 60)
+    parts = [(days, "д"), (hours, "ч"), (minutes, "мин")]
+    return " ".join(f"{value} {unit}" for value, unit in parts if value) or "0 мин"
 
 
 class App:
@@ -103,15 +112,19 @@ class App:
     def show_alarms(self):
         if not self.clock.alarms:
             print("Будильников пока нет.")
+        now = current_time()
         for number, alarm in enumerate(self.clock.alarms, start=1):
-            state = "включён" if alarm.enabled else "выключен"
-            print(f"{number}. {alarm.time}  {state}  «{alarm.message}»")
+            moment = alarm.next_time(now)
+            state = f"сработает через {format_wait(moment - now)}" if moment else "выключен"
+            print(f"{number}. {alarm.time}  {format_days(alarm.days)}  «{alarm.message}»  {state}")
 
     def add_alarm(self):
         alarm_time = self.ask("Время ЧЧ:ММ: ", parse_time)
+        print("Дни недели: пн ср пт, пн-пт, будни, выходные, ежедневно.")
+        days = self.ask("Дни (Enter - один раз): ", parse_days, default=set())
         message = self.ask(f"Сообщение (Enter - «{DEFAULT_MESSAGE}»): ", default=DEFAULT_MESSAGE)
-        self.clock.add(Alarm(alarm_time, message))
-        print(f"Будильник на {alarm_time} установлен.")
+        self.clock.add(Alarm(alarm_time, message, days))
+        print(f"Будильник на {alarm_time} установлен ({format_days(days)}).")
 
     def toggle_alarm(self):
         alarm = self.choose_alarm()

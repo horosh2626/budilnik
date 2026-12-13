@@ -1,12 +1,17 @@
-"""Один будильник: время, сообщение и правило срабатывания."""
+"""Один будильник: время, дни, сообщение и правило срабатывания."""
+
+from datetime import datetime, time, timedelta
 
 DEFAULT_MESSAGE = "Время вставать!"
 
 
 class Alarm:
-    def __init__(self, time, message=DEFAULT_MESSAGE):
+    """days хранит номера дней недели (0 = понедельник). Пустое множество: один раз."""
+
+    def __init__(self, time, message=DEFAULT_MESSAGE, days=()):
         self.time = time
         self.message = message
+        self.days = set(days)
         self.enabled = True
         self.last_fired = None  # минута последнего срабатывания
 
@@ -15,10 +20,26 @@ class Alarm:
         return (
             self.enabled
             and now.strftime("%H:%M") == self.time
+            and (not self.days or now.weekday() in self.days)
             and self.last_fired != now.replace(second=0, microsecond=0)
         )
 
     def fire(self, now):
         """Отметить срабатывание. Разовый будильник после него выключается."""
         self.last_fired = now.replace(second=0, microsecond=0)
-        self.enabled = False
+        if not self.days:
+            self.enabled = False
+
+    def next_time(self, now):
+        """Когда будильник сработает в следующий раз. None, если он выключен."""
+        if not self.enabled:
+            return None
+        if self.is_due(now):
+            return now
+        start = datetime.combine(now.date(), time.fromisoformat(self.time))
+        moments = (start + timedelta(days=shift) for shift in range(8))
+        return next(
+            moment
+            for moment in moments
+            if moment > now and (not self.days or moment.weekday() in self.days)
+        )
