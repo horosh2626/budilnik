@@ -2,6 +2,7 @@
 
 import re
 
+MAX_REPEAT = 60
 DAY_NAMES = ("пн", "вт", "ср", "чт", "пт", "сб", "вс")
 DAY_GROUPS = {
     "ежедневно": range(7),
@@ -23,6 +24,13 @@ def parse_time(text):
     if hours > 23 or minutes > 59:
         raise InputError("Часы должны быть от 00 до 23, минуты от 00 до 59.")
     return f"{hours:02}:{minutes:02}"
+
+
+def parse_repeat(text):
+    """Проверить промежуток между повторами в минутах."""
+    if not text.isdecimal() or not 1 <= int(text) <= MAX_REPEAT:
+        raise InputError(f"Введите число минут от 1 до {MAX_REPEAT}.")
+    return int(text)
 
 
 def parse_days(text):

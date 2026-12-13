@@ -44,22 +44,24 @@ class CliTestCase(unittest.TestCase):
 
 class BasicActionsTest(CliTestCase):
     def test_add_alarm(self):
-        self.run_app(self.choice("Добавить будильник"), "7:30", "", "", "")
+        self.run_app(self.choice("Добавить будильник"), "7:30", "", "", "", "")
         alarm = self.app.clock.alarms[0]
         self.assertEqual((alarm.time, alarm.message), ("07:30", "Время вставать!"))
 
     def test_wrong_time_is_asked_again(self):
         output = self.run_app(
-            self.choice("Добавить будильник"), "25:00", "утро", "08:00", "будни", "Пора", "2"
+            self.choice("Добавить будильник"),
+            "25:00", "утро", "08:00", "будни", "Пора", "2", "0", "10",
         )
         self.assertIn("Часы должны быть от 00 до 23", output)
         self.assertIn("в формате ЧЧ:ММ", output)
+        self.assertIn("Введите число минут от 1 до 60", output)
         alarm = self.app.clock.alarms[0]
         self.assertEqual((alarm.time, alarm.days), ("08:00", {0, 1, 2, 3, 4}))
-        self.assertEqual((alarm.message, alarm.sound), ("Пора", "bell.wav"))
+        self.assertEqual((alarm.message, alarm.sound, alarm.repeat), ("Пора", "bell.wav", 10))
 
     def test_toggle_and_delete(self):
-        self.run_app(self.choice("Добавить будильник"), "07:30", "", "", "")
+        self.run_app(self.choice("Добавить будильник"), "07:30", "", "", "", "")
         self.run_app(self.choice("Включить или выключить"), "1")
         self.assertFalse(self.app.clock.alarms[0].enabled)
         self.run_app(self.choice("Удалить будильник"), "1")
@@ -80,18 +82,34 @@ class BasicActionsTest(CliTestCase):
     def test_stop_works_inside_any_question(self):
         add = self.choice("Добавить будильник")
         output = self.run_app(
-            add, "07:30", "", "", "",
-            add, lambda: self.app.clock.check(MORNING), "стоп", "09:00", "", "", "",
+            add, "07:30", "", "", "", "",
+            add, lambda: self.app.clock.check(MORNING), "стоп", "09:00", "", "", "", "",
         )
         self.assertIn("Время вставать!", output)
         self.assertIn("Будильник выключен", output)
-        self.assertEqual(self.app.clock.ringing, [])
+        self.assertFalse(self.app.clock.is_active)
         self.assertEqual([alarm.time for alarm in self.app.clock.alarms], ["07:30", "09:00"])
+
+
+class RepeatTest(CliTestCase):
+    def test_snooze_and_list(self):
+        show = self.choice("Список будильников")
+        with patch("budilnik.cli.current_time", return_value=MORNING):
+            output = self.run_app(
+                self.choice("Добавить будильник"), "07:30", "", "", "", "10",
+                lambda: self.app.clock.check(MORNING), show, "позже", show, "стоп", show,
+            )
+        self.assertIn("отложить на 10 мин", output)
+        self.assertIn("один раз  звонит", output)
+        self.assertIn("Следующий сигнал в 07:40", output)
+        self.assertIn("сработает через 10 мин", output)
+        self.assertIn("повтор: каждые 10 мин", output)
+        self.assertIn("один раз  выключен", output)
 
 
 class SoundTest(CliTestCase):
     def test_list_shows_sound(self):
-        self.run_app(self.choice("Добавить будильник"), "07:30", "", "", "3")
+        self.run_app(self.choice("Добавить будильник"), "07:30", "", "", "3", "")
         self.assertIn("звук: Мелодия", self.run_app(self.choice("Список будильников")))
         self.app.clock.alarms[0].sound = "lost.wav"
         self.assertIn("файл не найден", self.run_app(self.choice("Список будильников")))

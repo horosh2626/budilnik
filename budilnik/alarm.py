@@ -10,13 +10,15 @@ class Alarm:
 
     days: номера дней недели (0 = понедельник), пустое множество означает «один раз».
     sound: имя файла из папки sounds, None означает «только сообщение».
+    repeat: через сколько минут повторять сигнал, 0 означает «без повтора».
     """
 
-    def __init__(self, time, message=DEFAULT_MESSAGE, days=(), sound=None):
+    def __init__(self, time, message=DEFAULT_MESSAGE, days=(), sound=None, repeat=0):
         self.time = time
         self.message = message
         self.days = set(days)
         self.sound = sound
+        self.repeat = repeat
         self.enabled = True
         self.last_fired = None  # минута последнего срабатывания
 
