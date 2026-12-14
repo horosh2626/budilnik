@@ -9,7 +9,7 @@
 Нужен Python 3.9 или новее.
 
 ```
-git clone <адрес репозитория>
+git clone https://github.com/horosh2626/budilnik.git
 cd budilnik
 python main.py
 ```
